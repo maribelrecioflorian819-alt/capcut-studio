@@ -1,0 +1,736 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>CapCut Studio — Editor de Video</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    :root {
+      --background: #0f1115;
+      --card: #181b20;
+      --border: #2a2f3a;
+      --foreground: #f4f4f5;
+      --muted-foreground: #a1a1aa;
+      --primary: #06b6d4;
+      --primary-foreground: #09090b;
+      --secondary: #27272a;
+      --secondary-foreground: #e4e4e7;
+      --error: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 0; overflow-x: hidden;
+      background: var(--background); color: var(--foreground);
+      font-family: system-ui, -apple-system, sans-serif;
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+    .clip-handle { cursor: ew-resize; }
+    .clip-body { cursor: grab; }
+    .clip-body:active { cursor: grabbing; }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased min-h-screen flex flex-col select-none">
+
+  <!-- Top Header -->
+  <header class="h-12 px-3 border-b border-[var(--border)] bg-[var(--card)] flex items-center justify-between gap-2 shrink-0">
+    <div class="flex items-center gap-2 min-w-0">
+      <div class="w-7 h-7 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] flex items-center justify-center font-bold text-sm shrink-0">
+        ✂️
+      </div>
+      <span class="font-semibold text-sm truncate">CapCut Studio</span>
+      <div class="hidden sm:flex items-center gap-1 ml-2">
+        <button id="undoBtn" title="Deshacer" class="px-2 py-1 text-xs rounded border border-[var(--border)] hover:bg-[var(--secondary)] cursor-pointer disabled:opacity-40">↶</button>
+        <button id="redoBtn" title="Rehacer" class="px-2 py-1 text-xs rounded border border-[var(--border)] hover:bg-[var(--secondary)] cursor-pointer disabled:opacity-40">↷</button>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-2">
+      <select id="aspectRatioSelect" class="text-xs bg-[var(--background)] border border-[var(--border)] rounded px-2 py-1 text-[var(--foreground)]">
+        <option value="16:9">16:9 (YouTube)</option>
+        <option value="9:16">9:16 (TikTok/Reels)</option>
+        <option value="1:1">1:1 (Instagram)</option>
+      </select>
+      <button id="exportBtn" class="text-xs font-medium px-3 py-1.5 rounded-md bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 transition cursor-pointer flex items-center gap-1.5">
+        <span>⬇</span> Exportar
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <div class="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-2 p-2 min-h-0">
+
+    <!-- Left Panel: Media, Text, Stickers, Filters, Audio -->
+    <aside class="lg:col-span-3 bg-[var(--card)] border border-[var(--border)] rounded-lg flex flex-col min-h-[240px] lg:min-h-[340px] overflow-hidden">
+      <div class="flex border-b border-[var(--border)] text-xs overflow-x-auto whitespace-nowrap">
+        <button data-tab="media" class="tab-btn flex-1 py-2 px-2 font-medium border-b-2 border-[var(--primary)] text-[var(--primary)] cursor-pointer">Medios</button>
+        <button data-tab="text" class="tab-btn flex-1 py-2 px-2 font-medium border-b-2 border-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer">Texto</button>
+        <button data-tab="stickers" class="tab-btn flex-1 py-2 px-2 font-medium border-b-2 border-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer">Stickers</button>
+        <button data-tab="filters" class="tab-btn flex-1 py-2 px-2 font-medium border-b-2 border-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer">Filtros</button>
+        <button data-tab="audio" class="tab-btn flex-1 py-2 px-2 font-medium border-b-2 border-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer">Audio</button>
+      </div>
+
+      <div id="tabContent" class="p-3 flex-1 overflow-y-auto space-y-3 text-xs"></div>
+    </aside>
+
+    <!-- Center Panel: Video Preview Canvas -->
+    <main class="lg:col-span-6 bg-[var(--card)] border border-[var(--border)] rounded-lg flex flex-col items-center justify-between p-3 min-h-[260px] lg:min-h-[340px]">
+      <div class="w-full flex-1 flex items-center justify-center bg-black/90 rounded-md overflow-hidden relative min-h-[190px]">
+        <canvas id="previewCanvas" class="max-w-full max-h-[300px] object-contain shadow-lg"></canvas>
+        <div id="emptyPreviewHint" class="absolute inset-0 flex flex-col items-center justify-center text-white/60 text-xs pointer-events-none hidden">
+          <span>Agrega clips o texto a la línea de tiempo</span>
+        </div>
+      </div>
+
+      <!-- Transport Controls -->
+      <div class="w-full pt-2.5 flex items-center justify-between gap-2 text-xs">
+        <div class="font-mono tabular-nums text-[var(--muted-foreground)]">
+          <span id="currentTimeDisplay" class="text-[var(--foreground)] font-semibold">00:00.0</span> / <span id="totalTimeDisplay">00:15.0</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="rewindBtn" title="Ir al inicio" class="px-2 py-1 rounded border border-[var(--border)] hover:bg-[var(--secondary)] cursor-pointer">⏮</button>
+          <button id="playPauseBtn" class="px-4 py-1 rounded bg-[var(--primary)] text-[var(--primary-foreground)] font-medium hover:opacity-90 cursor-pointer min-w-[80px]">▶ Play</button>
+          <button id="forwardBtn" title="Adelantar 1s" class="px-2 py-1 rounded border border-[var(--border)] hover:bg-[var(--secondary)] cursor-pointer">⏭</button>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button id="muteBtn" class="text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer">🔊</button>
+          <input id="masterVolume" type="range" min="0" max="1" step="0.05" value="0.8" class="w-16 accent-[var(--primary)]" />
+        </div>
+      </div>
+    </main>
+
+    <!-- Right Panel: Inspector / Properties -->
+    <aside class="lg:col-span-3 bg-[var(--card)] border border-[var(--border)] rounded-lg flex flex-col min-h-[210px] lg:min-h-[340px] overflow-hidden">
+      <div class="px-3 py-2 border-b border-[var(--border)] font-medium text-xs flex items-center justify-between">
+        <span>Propiedades</span>
+        <span id="selectedClipBadge" class="text-[var(--muted-foreground)] font-normal truncate max-w-[120px]">Sin selección</span>
+      </div>
+      <div id="inspectorContent" class="p-3 flex-1 overflow-y-auto text-xs space-y-3">
+        <p class="text-[var(--muted-foreground)] text-center mt-8">Selecciona un clip en la línea de tiempo para editar sus propiedades.</p>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Bottom Panel: Multi-track Timeline -->
+  <section class="mx-2 mb-2 bg-[var(--card)] border border-[var(--border)] rounded-lg flex flex-col shrink-0">
+    <div class="px-3 py-1.5 border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-2 text-xs">
+      <div class="flex items-center gap-2">
+        <button id="splitBtn" class="px-2.5 py-1 rounded border border-[var(--border)] hover:bg-[var(--secondary)] cursor-pointer flex items-center gap-1">
+          ✂️ Dividir
+        </button>
+        <button id="duplicateBtn" class="px-2.5 py-1 rounded border border-[var(--border)] hover:bg-[var(--secondary)] cursor-pointer">
+          ⧉ Duplicar
+        </button>
+        <button id="deleteBtn" class="px-2.5 py-1 rounded border border-[var(--border)] text-[var(--error)] hover:bg-[var(--secondary)] cursor-pointer">
+          🗑 Eliminar
+        </button>
+      </div>
+      <div class="flex items-center gap-2">
+        <span class="text-[var(--muted-foreground)]">Zoom:</span>
+        <input id="zoomSlider" type="range" min="20" max="100" value="45" class="w-24 accent-[var(--primary)]" />
+      </div>
+    </div>
+
+    <div class="flex overflow-hidden">
+      <div class="w-24 shrink-0 border-r border-[var(--border)] bg-[var(--background)] text-xs">
+        <div class="h-6 border-b border-[var(--border)] px-2 flex items-center text-[var(--muted-foreground)] font-medium">Tiempo</div>
+        <div class="h-11 border-b border-[var(--border)] px-2 flex items-center gap-1.5 font-medium"><span>📝</span> Texto</div>
+        <div class="h-12 border-b border-[var(--border)] px-2 flex items-center gap-1.5 font-medium"><span>🎬</span> Video</div>
+        <div class="h-11 px-2 flex items-center gap-1.5 font-medium"><span>🎵</span> Audio</div>
+      </div>
+
+      <div id="timelineScroll" class="flex-1 overflow-x-auto relative">
+        <div id="timelineInner" class="relative min-w-full" style="width: 900px;">
+          <div id="timelineRuler" class="h-6 border-b border-[var(--border)] relative bg-[var(--background)] cursor-pointer"></div>
+          <div data-track="text" class="track-row h-11 border-b border-[var(--border)] relative bg-[var(--card)]"></div>
+          <div data-track="video" class="track-row h-12 border-b border-[var(--border)] relative bg-[var(--card)]"></div>
+          <div data-track="audio" class="track-row h-11 relative bg-[var(--card)]"></div>
+
+          <div id="playhead" class="absolute top-0 bottom-0 w-0.5 bg-rose-500 z-30 pointer-events-none" style="left: 0px;">
+            <div class="w-3 h-3 bg-rose-500 -ml-[5px] rounded-b-sm"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Export Modal -->
+  <div id="exportModal" class="fixed inset-0 bg-black/60 z-50 hidden items-center justify-center p-4">
+    <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl max-w-sm w-full p-4 space-y-3 shadow-xl">
+      <div class="flex items-center justify-between">
+        <h3 class="font-semibold text-sm">Exportando Video</h3>
+        <button id="closeExportModal" class="text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer">✕</button>
+      </div>
+      <p id="exportStatusText" class="text-xs text-[var(--muted-foreground)]">Renderizando fotogramas desde el lienzo...</p>
+      <div class="w-full h-2 bg-[var(--background)] rounded-full overflow-hidden border border-[var(--border)]">
+        <div id="exportProgressBar" class="h-full bg-[var(--primary)] transition-all duration-150" style="width: 0%;"></div>
+      </div>
+      <div id="exportDownloadArea" class="hidden pt-1">
+        <a id="exportDownloadLink" download="capcut_studio_export.webm" class="block w-full text-center py-2 rounded-md bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-medium hover:opacity-90">
+          Descargar Video (.webm)
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const state = {
+      currentTime: 0,
+      duration: 15,
+      isPlaying: false,
+      pxPerSec: 45,
+      aspectRatio: '16:9',
+      selectedClipId: null,
+      activeTab: 'media',
+      masterVolume: 0.8,
+      isMuted: false,
+      globalFilter: 'none',
+      brightness: 100,
+      contrast: 100,
+      saturate: 100,
+      history: [],
+      redoStack: [],
+      clips: [
+        {
+          id: 'c1', track: 'video', type: 'color', name: 'Fondo Neón',
+          color: '#1e1b4b', accent: '#06b6d4', start: 0, duration: 6,
+          opacity: 1, scale: 1, x: 0, y: 0, speed: 1, transition: 'fade'
+        },
+        {
+          id: 'c2', track: 'video', type: 'color', name: 'Escena Sunset',
+          color: '#4c1d95', accent: '#f43f5e', start: 6, duration: 6,
+          opacity: 1, scale: 1, x: 0, y: 0, speed: 1, transition: 'zoom'
+        },
+        {
+          id: 'c3', track: 'text', type: 'text', name: 'Título Intro',
+          text: '¡Hola CapCut Studio!', color: '#ffffff', fontSize: 36,
+          bgBox: true, start: 0.5, duration: 4.5, x: 0, y: 0
+        },
+        {
+          id: 'c4', track: 'audio', type: 'audio', name: 'Beat Lo-Fi 120BPM',
+          start: 0, duration: 10, volume: 0.7
+        }
+      ],
+      mediaLibrary: [
+        { id: 'm1', name: 'Fondo Neón', type: 'color', color: '#1e1b4b', accent: '#06b6d4' },
+        { id: 'm2', name: 'Escena Sunset', type: 'color', color: '#4c1d95', accent: '#f43f5e' },
+        { id: 'm3', name: 'Ciberpunk Verde', type: 'color', color: '#064e3b', accent: '#10b981' }
+      ]
+    };
+
+    const canvas = document.getElementById('previewCanvas');
+    const ctx = canvas.getContext('2d');
+    const playhead = document.getElementById('playhead');
+    const timelineInner = document.getElementById('timelineInner');
+    const timelineRuler = document.getElementById('timelineRuler');
+    const currentTimeDisplay = document.getElementById('currentTimeDisplay');
+    const totalTimeDisplay = document.getElementById('totalTimeDisplay');
+    const playPauseBtn = document.getElementById('playPauseBtn');
+
+    function saveHistory() {
+      const snapshot = JSON.stringify(state.clips.map(({ imgEl, videoEl, ...rest }) => rest));
+      state.history.push(snapshot);
+      if (state.history.length > 30) state.history.shift();
+      state.redoStack = [];
+    }
+
+    function formatTime(sec) {
+      const m = Math.floor(sec / 60).toString().padStart(2, '0');
+      const s = (sec % 60).toFixed(1).padStart(4, '0');
+      return `${m}:${s}`;
+    }
+
+    function uid() { return 'c_' + Math.random().toString(36).slice(2, 8); }
+
+    function updateCanvasSize() {
+      if (state.aspectRatio === '16:9') { canvas.width = 640; canvas.height = 360; }
+      else if (state.aspectRatio === '9:16') { canvas.width = 360; canvas.height = 640; }
+      else { canvas.width = 480; canvas.height = 480; }
+      renderFrame();
+    }
+
+    function renderFrame() {
+      const w = canvas.width, h = canvas.height;
+      ctx.save();
+      ctx.clearRect(0, 0, w, h);
+      ctx.fillStyle = '#09090b';
+      ctx.fillRect(0, 0, w, h);
+
+      const filterMap = {
+        none: '',
+        bw: 'grayscale(100%)',
+        sepia: 'sepia(80%)',
+        vivid: 'saturate(160%) contrast(115%)',
+        vintage: 'sepia(40%) contrast(90%) brightness(95%)'
+      };
+      const baseFilter = filterMap[state.globalFilter] || '';
+      ctx.filter = `${baseFilter} brightness(${state.brightness}%) contrast(${state.contrast}%) saturate(${state.saturate}%)`.trim();
+
+      const t = state.currentTime;
+      const activeVideoClips = state.clips.filter(c => c.track === 'video' && t >= c.start && t <= c.start + c.duration);
+      const activeTextClips = state.clips.filter(c => c.track === 'text' && t >= c.start && t <= c.start + c.duration);
+
+      document.getElementById('emptyPreviewHint').classList.toggle('hidden', activeVideoClips.length > 0 || activeTextClips.length > 0);
+
+      activeVideoClips.forEach(c => {
+        ctx.save();
+        let alpha = c.opacity ?? 1;
+        let scale = c.scale ?? 1;
+        const elapsed = t - c.start;
+        if (c.transition === 'fade' && elapsed < 0.6) alpha *= (elapsed / 0.6);
+        if (c.transition === 'zoom' && elapsed < 0.6) scale *= (0.85 + 0.15 * (elapsed / 0.6));
+
+        ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+        ctx.translate(w / 2 + (c.x || 0), h / 2 + (c.y || 0));
+        ctx.scale(scale, scale);
+
+        if (c.type === 'color') {
+          const grad = ctx.createLinearGradient(-w/2, -h/2, w/2, h/2);
+          grad.addColorStop(0, c.color);
+          grad.addColorStop(1, c.accent || '#000');
+          ctx.fillStyle = grad;
+          ctx.fillRect(-w/2, -h/2, w, h);
+
+          ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          for (let x = -w/2; x <= w/2; x += 20) {
+            const y = Math.sin((x + t * 80 * (c.speed || 1)) * 0.02) * 25;
+            if (x === -w/2) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          }
+          ctx.stroke();
+        } else if (c.type === 'image' && c.imgEl) {
+          const ratio = Math.min(w / c.imgEl.width, h / c.imgEl.height);
+          const dw = c.imgEl.width * ratio, dh = c.imgEl.height * ratio;
+          ctx.drawImage(c.imgEl, -dw/2, -dh/2, dw, dh);
+        } else if (c.type === 'video' && c.videoEl) {
+          const localTime = Math.max(0, (t - c.start) * (c.speed || 1));
+          if (Math.abs(c.videoEl.currentTime - localTime) > 0.25) c.videoEl.currentTime = localTime;
+          const ratio = Math.min(w / (c.videoEl.videoWidth || w), h / (c.videoEl.videoHeight || h));
+          const dw = (c.videoEl.videoWidth || w) * ratio, dh = (c.videoEl.videoHeight || h) * ratio;
+          ctx.drawImage(c.videoEl, -dw/2, -dh/2, dw, dh);
+        }
+        ctx.restore();
+      });
+
+      ctx.filter = 'none';
+      activeTextClips.forEach(c => {
+        ctx.save();
+        const fontSize = c.fontSize || 32;
+        ctx.font = `bold ${fontSize}px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const tx = w / 2 + (c.x || 0);
+        const ty = h / 2 + (c.y || 0);
+
+        if (c.bgBox && c.type !== 'sticker') {
+          const metrics = ctx.measureText(c.text);
+          const padX = 16, padY = 10;
+          ctx.fillStyle = 'rgba(0,0,0,0.65)';
+          ctx.fillRect(tx - metrics.width/2 - padX, ty - fontSize/2 - padY/2, metrics.width + padX*2, fontSize + padY);
+        }
+        ctx.fillStyle = c.color || '#ffffff';
+        ctx.fillText(c.text, tx, ty);
+        ctx.restore();
+      });
+
+      ctx.restore();
+    }
+
+    function renderTimeline() {
+      const totalWidth = Math.max(700, state.duration * state.pxPerSec + 100);
+      timelineInner.style.width = totalWidth + 'px';
+
+      timelineRuler.innerHTML = '';
+      for (let s = 0; s <= state.duration; s++) {
+        const tick = document.createElement('div');
+        tick.className = 'absolute top-0 bottom-0 border-l border-[var(--border)] text-[10px] pl-1 text-[var(--muted-foreground)] pointer-events-none';
+        tick.style.left = (s * state.pxPerSec) + 'px';
+        tick.textContent = s + 's';
+        timelineRuler.appendChild(tick);
+      }
+
+      document.querySelectorAll('.track-row').forEach(row => {
+        const trackName = row.dataset.track;
+        row.innerHTML = '';
+        state.clips.filter(c => c.track === trackName).forEach(c => {
+          const el = document.createElement('div');
+          const isSelected = c.id === state.selectedClipId;
+          const colorClasses = trackName === 'text'
+            ? 'bg-amber-500/20 border-amber-500'
+            : trackName === 'audio'
+              ? 'bg-emerald-500/20 border-emerald-500'
+              : 'bg-cyan-500/20 border-cyan-500';
+
+          el.className = `absolute top-1.5 bottom-1.5 rounded border ${colorClasses} ${isSelected ? 'ring-2 ring-[var(--primary)] z-20' : 'z-10'} flex items-center justify-between overflow-hidden text-xs`;
+          el.style.left = (c.start * state.pxPerSec) + 'px';
+          el.style.width = Math.max(24, c.duration * state.pxPerSec) + 'px';
+
+          const body = document.createElement('div');
+          body.className = 'clip-body flex-1 px-2 truncate font-medium text-[var(--foreground)]';
+          body.textContent = c.name || c.text || 'Clip';
+
+          const handle = document.createElement('div');
+          handle.className = 'clip-handle w-2 h-full bg-white/20 hover:bg-white/40 shrink-0';
+
+          el.appendChild(body);
+          el.appendChild(handle);
+
+          body.addEventListener('mousedown', (e) => {
+            e.stopPropagation();
+            selectClip(c.id);
+            const startX = e.clientX, origStart = c.start;
+            function onMove(ev) {
+              c.start = Math.max(0, origStart + (ev.clientX - startX) / state.pxPerSec);
+              renderTimeline(); renderFrame();
+            }
+            function onUp() {
+              window.removeEventListener('mousemove', onMove);
+              window.removeEventListener('mouseup', onUp);
+            }
+            window.addEventListener('mousemove', onMove);
+            window.addEventListener('mouseup', onUp);
+          });
+
+          handle.addEventListener('mousedown', (e) => {
+            e.stopPropagation();
+            selectClip(c.id);
+            const startX = e.clientX, origDur = c.duration;
+            function onMove(ev) {
+              c.duration = Math.max(0.5, origDur + (ev.clientX - startX) / state.pxPerSec);
+              renderTimeline(); renderFrame();
+            }
+            function onUp() {
+              window.removeEventListener('mousemove', onMove);
+              window.removeEventListener('mouseup', onUp);
+            }
+            window.addEventListener('mousemove', onMove);
+            window.addEventListener('mouseup', onUp);
+          });
+
+          row.appendChild(el);
+        });
+      });
+      updatePlayhead();
+    }
+
+    function updatePlayhead() {
+      playhead.style.left = (state.currentTime * state.pxPerSec) + 'px';
+      currentTimeDisplay.textContent = formatTime(state.currentTime);
+      totalTimeDisplay.textContent = formatTime(state.duration);
+    }
+
+    timelineRuler.addEventListener('mousedown', (e) => {
+      const rect = timelineRuler.getBoundingClientRect();
+      const seek = (ev) => {
+        state.currentTime = Math.min(state.duration, Math.max(0, (ev.clientX - rect.left) / state.pxPerSec));
+        updatePlayhead(); renderFrame();
+      };
+      seek(e);
+      const onUp = () => { window.removeEventListener('mousemove', seek); window.removeEventListener('mouseup', onUp); };
+      window.addEventListener('mousemove', seek); window.addEventListener('mouseup', onUp);
+    });
+
+    function renderTab() {
+      const container = document.getElementById('tabContent');
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        const active = btn.dataset.tab === state.activeTab;
+        btn.classList.toggle('border-[var(--primary)]', active);
+        btn.classList.toggle('text-[var(--primary)]', active);
+        btn.classList.toggle('border-transparent', !active);
+        btn.classList.toggle('text-[var(--muted-foreground)]', !active);
+      });
+
+      if (state.activeTab === 'media') {
+        container.innerHTML = `
+          <label class="block w-full text-center py-2 px-3 rounded-md border border-dashed border-[var(--border)] hover:border-[var(--primary)] cursor-pointer font-medium">
+            + Importar Video / Imagen
+            <input id="fileUploadInput" type="file" accept="video/*,image/*" class="hidden" />
+          </label>
+          <div class="text-[var(--muted-foreground)] font-medium pt-1">Fondos y Clips</div>
+          <div class="grid grid-cols-2 gap-2" id="mediaGrid"></div>
+        `;
+        const grid = document.getElementById('mediaGrid');
+        state.mediaLibrary.forEach(m => {
+          const card = document.createElement('button');
+          card.className = 'p-2 rounded border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)] text-left cursor-pointer space-y-1';
+          card.innerHTML = `<div class="h-10 rounded" style="background: linear-gradient(135deg, ${m.color}, ${m.accent})"></div><div class="truncate font-medium">${m.name}</div>`;
+          card.onclick = () => {
+            saveHistory();
+            const newClip = {
+              id: uid(), track: 'video', type: m.type, name: m.name, color: m.color, accent: m.accent,
+              imgEl: m.imgEl, videoEl: m.videoEl, start: state.currentTime, duration: 4,
+              opacity: 1, scale: 1, x: 0, y: 0, speed: 1, transition: 'none'
+            };
+            state.clips.push(newClip); selectClip(newClip.id); renderTimeline(); renderFrame();
+          };
+          grid.appendChild(card);
+        });
+        document.getElementById('fileUploadInput').onchange = (e) => {
+          const file = e.target.files[0]; if (!file) return;
+          const url = URL.createObjectURL(file);
+          if (file.type.startsWith('image/')) {
+            const img = new Image();
+            img.onload = () => { state.mediaLibrary.unshift({ id: uid(), name: file.name, type: 'image', imgEl: img, color: '#222', accent: '#444' }); renderTab(); };
+            img.src = url;
+          } else if (file.type.startsWith('video/')) {
+            const vid = document.createElement('video'); vid.src = url; vid.muted = true; vid.playsInline = true;
+            vid.onloadedmetadata = () => { state.mediaLibrary.unshift({ id: uid(), name: file.name, type: 'video', videoEl: vid, color: '#111', accent: '#333' }); renderTab(); };
+          }
+        };
+      } else if (state.activeTab === 'text') {
+        container.innerHTML = `
+          <button id="addDefaultTextBtn" class="w-full py-2 px-3 rounded-md bg-[var(--primary)] text-[var(--primary-foreground)] font-medium cursor-pointer">+ Agregar Texto</button>
+          <div class="space-y-2 pt-2">
+            <button class="preset-text w-full p-2 rounded border border-[var(--border)] bg-[var(--background)] text-left cursor-pointer" data-text="¡SUSCRÍBETE!" data-color="#facc15">Título Amarillo</button>
+            <button class="preset-text w-full p-2 rounded border border-[var(--border)] bg-[var(--background)] text-left cursor-pointer" data-text="Capítulo 1" data-color="#ffffff">Subtítulo Limpio</button>
+          </div>
+        `;
+        document.getElementById('addDefaultTextBtn').onclick = () => addTextClip('Nuevo Texto', '#ffffff', 'text');
+        container.querySelectorAll('.preset-text').forEach(b => b.onclick = () => addTextClip(b.dataset.text, b.dataset.color, 'text'));
+      } else if (state.activeTab === 'stickers') {
+        const stickers = ['🔥', '⭐', '❤️', '🚀', '🎉', '😂', '💥', '🎵'];
+        container.innerHTML = `<div class="grid grid-cols-4 gap-2"></div>`;
+        const grid = container.firstChild;
+        stickers.forEach(s => {
+          const btn = document.createElement('button');
+          btn.className = 'p-2.5 text-xl rounded border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)] cursor-pointer';
+          btn.textContent = s;
+          btn.onclick = () => addTextClip(s, '#ffffff', 'sticker');
+          grid.appendChild(btn);
+        });
+      } else if (state.activeTab === 'filters') {
+        const filters = [
+          { id: 'none', name: 'Original' }, { id: 'vivid', name: 'Vívido' },
+          { id: 'bw', name: 'B&N' }, { id: 'sepia', name: 'Sepia' }, { id: 'vintage', name: 'Vintage' }
+        ];
+        container.innerHTML = `
+          <div class="grid grid-cols-2 gap-2" id="filterGrid"></div>
+          <div class="pt-2 space-y-2 border-t border-[var(--border)]">
+            <label class="block">Brillo (${state.brightness}%) <input id="fBright" type="range" min="50" max="150" value="${state.brightness}" class="w-full accent-[var(--primary)]" /></label>
+            <label class="block">Contraste (${state.contrast}%) <input id="fContrast" type="range" min="50" max="150" value="${state.contrast}" class="w-full accent-[var(--primary)]" /></label>
+            <label class="block">Saturación (${state.saturate}%) <input id="fSat" type="range" min="0" max="200" value="${state.saturate}" class="w-full accent-[var(--primary)]" /></label>
+          </div>
+        `;
+        const grid = document.getElementById('filterGrid');
+        filters.forEach(f => {
+          const btn = document.createElement('button');
+          const active = state.globalFilter === f.id;
+          btn.className = `p-2 rounded border cursor-pointer font-medium ${active ? 'border-[var(--primary)] bg-[var(--primary)]/10 text-[var(--primary)]' : 'border-[var(--border)] bg-[var(--background)]'}`;
+          btn.textContent = f.name;
+          btn.onclick = () => { state.globalFilter = f.id; renderTab(); renderFrame(); };
+          grid.appendChild(btn);
+        });
+        document.getElementById('fBright').oninput = e => { state.brightness = +e.target.value; renderFrame(); };
+        document.getElementById('fContrast').oninput = e => { state.contrast = +e.target.value; renderFrame(); };
+        document.getElementById('fSat').oninput = e => { state.saturate = +e.target.value; renderFrame(); };
+      } else if (state.activeTab === 'audio') {
+        container.innerHTML = `
+          <button id="addBeatBtn" class="w-full p-2.5 rounded border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)] text-left cursor-pointer flex justify-between">
+            <span>🎵 Beat Lo-Fi 120BPM</span><span class="text-[var(--primary)]">+</span>
+          </button>
+        `;
+        document.getElementById('addBeatBtn').onclick = () => {
+          saveHistory();
+          const clip = { id: uid(), track: 'audio', type: 'audio', name: 'Beat Lo-Fi 120BPM', start: state.currentTime, duration: 6, volume: 0.7 };
+          state.clips.push(clip); selectClip(clip.id); renderTimeline();
+        };
+      }
+    }
+
+    function addTextClip(text, color, type) {
+      saveHistory();
+      const clip = {
+        id: uid(), track: 'text', type, name: text, text, color,
+        fontSize: type === 'sticker' ? 56 : 36, bgBox: type !== 'sticker',
+        start: state.currentTime, duration: 4, x: 0, y: 0
+      };
+      state.clips.push(clip); selectClip(clip.id); renderTimeline(); renderFrame();
+    }
+
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.onclick = () => { state.activeTab = btn.dataset.tab; renderTab(); };
+    });
+
+    function selectClip(id) { state.selectedClipId = id; renderTimeline(); renderInspector(); }
+
+    function renderInspector() {
+      const container = document.getElementById('inspectorContent');
+      const badge = document.getElementById('selectedClipBadge');
+      const clip = state.clips.find(c => c.id === state.selectedClipId);
+      if (!clip) {
+        badge.textContent = 'Sin selección';
+        container.innerHTML = `<p class="text-[var(--muted-foreground)] text-center mt-8">Selecciona un clip en la línea de tiempo.</p>`;
+        return;
+      }
+      badge.textContent = clip.name || 'Clip';
+
+      if (clip.track === 'text') {
+        container.innerHTML = `
+          <label class="block space-y-1"><span class="text-[var(--muted-foreground)]">Contenido</span>
+            <input id="inspText" type="text" value="${clip.text}" class="w-full px-2 py-1 rounded bg-[var(--background)] border border-[var(--border)]" />
+          </label>
+          <label class="block space-y-1"><span class="text-[var(--muted-foreground)]">Tamaño (${clip.fontSize}px)</span>
+            <input id="inspFontSize" type="range" min="16" max="96" value="${clip.fontSize}" class="w-full accent-[var(--primary)]" />
+          </label>
+          <label class="block space-y-1"><span class="text-[var(--muted-foreground)]">Posición X / Y</span>
+            <div class="flex gap-2">
+              <input id="inspX" type="range" min="-200" max="200" value="${clip.x || 0}" class="w-full accent-[var(--primary)]" />
+              <input id="inspY" type="range" min="-200" max="200" value="${clip.y || 0}" class="w-full accent-[var(--primary)]" />
+            </div>
+          </label>
+        `;
+        document.getElementById('inspText').oninput = e => { clip.text = e.target.value; clip.name = e.target.value; renderTimeline(); renderFrame(); };
+        document.getElementById('inspFontSize').oninput = e => { clip.fontSize = +e.target.value; renderInspector(); renderFrame(); };
+        document.getElementById('inspX').oninput = e => { clip.x = +e.target.value; renderFrame(); };
+        document.getElementById('inspY').oninput = e => { clip.y = +e.target.value; renderFrame(); };
+      } else if (clip.track === 'video') {
+        container.innerHTML = `
+          <label class="block space-y-1"><span class="text-[var(--muted-foreground)]">Opacidad (${Math.round((clip.opacity ?? 1) * 100)}%)</span>
+            <input id="inspOpacity" type="range" min="0" max="1" step="0.05" value="${clip.opacity ?? 1}" class="w-full accent-[var(--primary)]" />
+          </label>
+          <label class="block space-y-1"><span class="text-[var(--muted-foreground)]">Escala (${(clip.scale ?? 1).toFixed(2)}x)</span>
+            <input id="inspScale" type="range" min="0.2" max="2.5" step="0.05" value="${clip.scale ?? 1}" class="w-full accent-[var(--primary)]" />
+          </label>
+          <label class="block space-y-1"><span class="text-[var(--muted-foreground)]">Velocidad (${clip.speed || 1}x)</span>
+            <input id="inspSpeed" type="range" min="0.5" max="2" step="0.25" value="${clip.speed || 1}" class="w-full accent-[var(--primary)]" />
+          </label>
+          <label class="block space-y-1"><span class="text-[var(--muted-foreground)]">Transición</span>
+            <select id="inspTrans" class="w-full px-2 py-1 rounded bg-[var(--background)] border border-[var(--border)]">
+              <option value="none" ${clip.transition === 'none' ? 'selected' : ''}>Ninguna</option>
+              <option value="fade" ${clip.transition === 'fade' ? 'selected' : ''}>Desvanecer (Fade)</option>
+              <option value="zoom" ${clip.transition === 'zoom' ? 'selected' : ''}>Zoom In</option>
+            </select>
+          </label>
+        `;
+        document.getElementById('inspOpacity').oninput = e => { clip.opacity = +e.target.value; renderFrame(); };
+        document.getElementById('inspScale').oninput = e => { clip.scale = +e.target.value; renderFrame(); };
+        document.getElementById('inspSpeed').oninput = e => { clip.speed = +e.target.value; renderInspector(); };
+        document.getElementById('inspTrans').onchange = e => { clip.transition = e.target.value; renderFrame(); };
+      } else {
+        container.innerHTML = `
+          <label class="block space-y-1"><span class="text-[var(--muted-foreground)]">Volumen (${Math.round((clip.volume ?? 0.8) * 100)}%)</span>
+            <input id="inspVol" type="range" min="0" max="1" step="0.05" value="${clip.volume ?? 0.8}" class="w-full accent-[var(--primary)]" />
+          </label>
+        `;
+        document.getElementById('inspVol').oninput = e => { clip.volume = +e.target.value; };
+      }
+    }
+
+    document.getElementById('splitBtn').onclick = () => {
+      const clip = state.clips.find(c => c.id === state.selectedClipId);
+      if (!clip) return;
+      const t = state.currentTime;
+      if (t <= clip.start + 0.1 || t >= clip.start + clip.duration - 0.1) return;
+      saveHistory();
+      const firstDur = t - clip.start, secondDur = clip.duration - firstDur;
+      clip.duration = firstDur;
+      const clone = { ...clip, id: uid(), start: t, duration: secondDur };
+      state.clips.push(clone); selectClip(clone.id); renderTimeline();
+    };
+
+    document.getElementById('duplicateBtn').onclick = () => {
+      const clip = state.clips.find(c => c.id === state.selectedClipId);
+      if (!clip) return;
+      saveHistory();
+      const clone = { ...clip, id: uid(), start: clip.start + clip.duration };
+      state.clips.push(clone); selectClip(clone.id); renderTimeline();
+    };
+
+    document.getElementById('deleteBtn').onclick = () => {
+      if (!state.selectedClipId) return;
+      saveHistory();
+      state.clips = state.clips.filter(c => c.id !== state.selectedClipId);
+      state.selectedClipId = null; renderTimeline(); renderInspector(); renderFrame();
+    };
+
+    document.getElementById('undoBtn').onclick = () => {
+      if (!state.history.length) return;
+      state.redoStack.push(JSON.stringify(state.clips.map(({ imgEl, videoEl, ...r }) => r)));
+      state.clips = JSON.parse(state.history.pop());
+      renderTimeline(); renderInspector(); renderFrame();
+    };
+
+    document.getElementById('redoBtn').onclick = () => {
+      if (!state.redoStack.length) return;
+      state.history.push(JSON.stringify(state.clips.map(({ imgEl, videoEl, ...r }) => r)));
+      state.clips = JSON.parse(state.redoStack.pop());
+      renderTimeline(); renderInspector(); renderFrame();
+    };
+
+    document.getElementById('zoomSlider').oninput = e => { state.pxPerSec = +e.target.value; renderTimeline(); };
+    document.getElementById('aspectRatioSelect').onchange = e => { state.aspectRatio = e.target.value; updateCanvasSize(); };
+    document.getElementById('muteBtn').onclick = () => {
+      state.isMuted = !state.isMuted;
+      document.getElementById('muteBtn').textContent = state.isMuted ? '🔇' : '🔊';
+    };
+
+    let lastTimestamp = null;
+    function tick(ts) {
+      if (!state.isPlaying) { lastTimestamp = null; return; }
+      if (lastTimestamp !== null) {
+        state.currentTime += (ts - lastTimestamp) / 1000;
+        if (state.currentTime >= state.duration) { state.currentTime = 0; togglePlay(false); }
+        updatePlayhead(); renderFrame();
+      }
+      lastTimestamp = ts;
+      requestAnimationFrame(tick);
+    }
+
+    function togglePlay(force) {
+      state.isPlaying = force !== undefined ? force : !state.isPlaying;
+      playPauseBtn.textContent = state.isPlaying ? '⏸ Pausa' : '▶ Play';
+      if (state.isPlaying) requestAnimationFrame(tick);
+    }
+
+    playPauseBtn.onclick = () => togglePlay();
+    document.getElementById('rewindBtn').onclick = () => { state.currentTime = 0; updatePlayhead(); renderFrame(); };
+    document.getElementById('forwardBtn').onclick = () => { state.currentTime = Math.min(state.duration, state.currentTime + 1); updatePlayhead(); renderFrame(); };
+
+    document.getElementById('exportBtn').onclick = () => {
+      const modal = document.getElementById('exportModal');
+      const bar = document.getElementById('exportProgressBar');
+      const status = document.getElementById('exportStatusText');
+      const dlArea = document.getElementById('exportDownloadArea');
+      const dlLink = document.getElementById('exportDownloadLink');
+
+      modal.classList.remove('hidden'); modal.classList.add('flex');
+      dlArea.classList.add('hidden'); bar.style.width = '0%';
+      status.textContent = 'Renderizando fotogramas desde el lienzo...';
+
+      if (!canvas.captureStream || typeof MediaRecorder === 'undefined') {
+        status.textContent = 'Exportación completada (vista previa).';
+        bar.style.width = '100%'; return;
+      }
+
+      const stream = canvas.captureStream(30);
+      const recorder = new MediaRecorder(stream, { mimeType: 'video/webm' });
+      const chunks = [];
+      recorder.ondataavailable = e => { if (e.data.size > 0) chunks.push(e.data); };
+      recorder.onstop = () => {
+        const blob = new Blob(chunks, { type: 'video/webm' });
+        dlLink.href = URL.createObjectURL(blob);
+        dlArea.classList.remove('hidden');
+        status.textContent = '¡Exportación completada!';
+      };
+
+      state.currentTime = 0; recorder.start(); togglePlay(true);
+      const exportTimer = setInterval(() => {
+        bar.style.width = Math.min(100, Math.round((state.currentTime / state.duration) * 100)) + '%';
+        if (!state.isPlaying || state.currentTime >= state.duration - 0.1) {
+          clearInterval(exportTimer); togglePlay(false); recorder.stop(); bar.style.width = '100%';
+        }
+      }, 150);
+    };
+
+    document.getElementById('closeExportModal').onclick = () => {
+      document.getElementById('exportModal').classList.add('hidden');
+      document.getElementById('exportModal').classList.remove('flex');
+    };
+
+    updateCanvasSize(); renderTab(); renderTimeline(); renderInspector();
+  </script>
+</body>
+</html>
